@@ -1,0 +1,36 @@
+name: Publish Staged APK Release
+
+on:
+  push:
+    branches: [ "publish-*" ]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+
+      - name: Reassemble and verify APK
+        run: |
+          TAG="${GITHUB_REF_NAME#publish-}"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          cat apk-parts/part-* > VITAL-OS-debug.apk
+          EXPECTED="$(tr -d '[:space:]' < apk-parts/expected.sha256)"
+          ACTUAL="$(sha256sum VITAL-OS-debug.apk | awk '{print $1}')"
+          echo "Expected: $EXPECTED"
+          echo "Actual:   $ACTUAL"
+          test "$EXPECTED" = "$ACTUAL"
+          ls -lh VITAL-OS-debug.apk
+
+      - name: Upload APK to public GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "VITAL OS $RELEASE_TAG" --notes "Latest VITAL OS Android APK. Tap VITAL-OS-debug.apk below to download."
+          fi
+          gh release upload "$RELEASE_TAG" VITAL-OS-debug.apk --clobber
